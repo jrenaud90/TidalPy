@@ -50,6 +50,7 @@
 #include "../../Utilities/math/numerics_.hpp"
 #include "../../Utilities/dimensions/nondimensional_.hpp"
 #include "../../Utilities/arrays/interp_.hpp"
+#include "../../Utilities/arrays/layer_partition_.hpp"  // c_partition_radius_by_layer
 #include "../../RadialSolver/rs_constants_.hpp"
 #include "../../RadialSolver/rs_solution_.hpp"
 #include "../../RadialSolver/love_.hpp"
@@ -947,12 +948,13 @@ public:
     // viscosity eta forced at omega well below its Maxwell rate has |mu(omega)| near omega eta, and once that falls
     // under a near-fluid threshold (d_CONTINUATION_RIGIDITY times rho g R) throughout most of the solid, the Love
     // solve is slow and its result solver noise. The continuation starts no lower than that threshold over the
-    // viscosity below which the softest d_CONTINUATION_VOLUME_FRACTION of the solid volume lies, so
-    // a world made mostly of a warm ice shell (Charon) raises it while a world with a weak band or layer (Io's
-    // asthenosphere, a partially molten mantle) does not. The continuation is a numerical regularization below that
-    // frequency: exact for a Maxwell body below its slowest relaxation, approximate otherwise (Andrade's transient
-    // creep keeps rising as omega^-alpha). From the last solve, cached until the next; the minimum_frequency alone
-    // before a solve and for an analytic tide model, which has no Love solve.
+    // viscosity below which the softest d_CONTINUATION_VOLUME_FRACTION of the solid volume lies, so a world made mostly
+    // of a warm ice shell (Charon) raises it while a world with a weak band or layer (Io's asthenosphere, a partially
+    // molten mantle) does not. A layer whose shear rheology does not read a viscosity (seismic Q, which holds Q there)
+    // never relaxes and counts as infinitely viscous. The continuation is a numerical regularization below that
+    // frequency. It is exact for a Maxwell body below its slowest relaxation and approximate otherwise (Andrade's
+    // transient creep keeps rising as omega^-alpha). From the last solve, cached until the next; the minimum_frequency
+    // alone before a solve and for an analytic tide model, which has no Love solve.
     double calc_continuation_frequency() const {
         const c_WorldCallLock call_lock(this->p_call_mutex.get());
         const double floor = c_min_frequency();
@@ -965,11 +967,28 @@ public:
             d_CONTINUATION_RIGIDITY * c_rigidity_scale(this->p_mass, this->p_radius, c_get_G());
         const std::size_t num_points = std::min({solution->complex_shear_array_vec.size(),
             solution->shear_viscosity_array_vec.size(), solution->radius_array_vec.size()});
+        // A point whose shear rheology reads its viscosity input as something else (seismic Q holds a quality factor
+        // there) never relaxes toward a fluid, so it counts as infinitely viscous.
+        std::vector<char> reads_viscosity(num_points, 1);
+        const std::size_t num_layers = std::min(this->p_layers.size(), solution->upper_radius_bylayer_vec.size());
+        if (num_layers > 0) {
+            std::vector<std::size_t> first_slice;
+            std::vector<std::size_t> num_slices;
+            c_partition_radius_by_layer(solution->radius_array_vec.data(), num_points,
+                solution->upper_radius_bylayer_vec.data(), num_layers, first_slice, num_slices);
+            for (std::size_t layer_i = 0; layer_i < num_layers; ++layer_i) {
+                const c_RheologyBase* rheology = this->p_layers[layer_i]->get_shear_rheology();
+                if ((rheology == nullptr) || rheology->reads_viscosity()) { continue; }
+                const std::size_t stop = std::min(num_points, first_slice[layer_i] + num_slices[layer_i]);
+                for (std::size_t i = first_slice[layer_i]; i < stop; ++i) { reads_viscosity[i] = 0; }
+            }
+        }
         // Each solid point's viscosity and the shell volume it stands for (4 pi r^2 dr, dr from its neighbors).
         std::vector<std::pair<double, double>> solid;
         double solid_volume = 0.0;
         for (std::size_t i = 0; i < num_points; ++i) {
-            const double viscosity = solution->shear_viscosity_array_vec[i];
+            const double viscosity = reads_viscosity[i]
+                ? solution->shear_viscosity_array_vec[i] : std::numeric_limits<double>::infinity();
             if (!((solution->complex_shear_array_vec[i].real() > near_fluid_shear) && (viscosity > 0.0))) { continue; }
             const double r_lower = solution->radius_array_vec[(i > 0) ? i - 1 : i];
             const double r_upper = solution->radius_array_vec[(i + 1 < num_points) ? i + 1 : i];

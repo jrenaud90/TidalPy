@@ -36,6 +36,11 @@ public:
             double viscosity,
             double frequency) const = 0;
 
+    // Whether the viscosity input is a viscosity [Pa s] that sets a relaxation time. Seismic Q reads it as a quality
+    // factor instead, so the world's continuation frequency (c_BaseWorld::calc_continuation_frequency), which
+    // estimates relaxation from the viscosity, treats such a point as never relaxing.
+    virtual bool reads_viscosity() const noexcept { return true; }
+
     // Element-wise over modulus, viscosity, and frequency. Each input holds one value per point or a single value used
     // at every point, so a frequency sweep at fixed material passes one modulus and one viscosity.
     void calc_complex_modulus_vectorize(

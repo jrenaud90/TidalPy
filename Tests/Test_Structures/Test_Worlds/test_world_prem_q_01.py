@@ -10,6 +10,7 @@ from TidalPy.constants import G
 from TidalPy.Rheology import seismic_q
 from TidalPy.Structures import build_world
 from TidalPy.Structures.configs import data_file, worldpack
+from TidalPy.Tides.classes import make_tide
 
 _M2 = 2.0 * math.pi / (12.4206012 * 3600.0)   # the principal lunar semidiurnal tide [rad/s]
 _PREM_REFERENCE = 2.0 * math.pi                # PREM's 1 s reference period [rad/s]
@@ -168,6 +169,44 @@ def test_saved_world_keeps_q_provided(tmp_path):
     reloaded = build_world(path)
     assert reloaded.portable_config["q_provided"] is True
     assert _k2(reloaded) == pytest.approx(_k2(world), rel=1.0e-12)
+
+
+# =====================================================================================================================
+# Tides
+# =====================================================================================================================
+def _tidal_prem_q(**changes):
+    world = build_world(_prem_q_config(**changes))
+    world.set_tide_model(make_tide("rheology"))
+    return world
+
+
+@pytest.mark.parametrize("exponent", [0.0, 0.15])
+def test_quality_factors_do_not_raise_the_continuation_frequency(exponent):
+    """A solid's viscosity slot holds Q_mu, which the continuation frequency must not read as a viscosity.
+
+    Read as one, PREM's Q of 80 to 600 put the continuation near 1e3 rad/s, far above every tide, and scaled the
+    heating of each mode down by its frequency over that.
+    """
+    world = _tidal_prem_q(q_frequency_exponent=exponent)
+    floor = world.calc_continuation_frequency()   # minimum_frequency, before a solve
+    world.solve_eos(G_to_use=G, verbose=False)
+    assert world.calc_continuation_frequency() == floor
+
+
+@pytest.mark.parametrize("exponent", [0.0, 0.15])
+def test_synchronous_heating_matches_the_love_number(exponent):
+    """Synchronous rotation at e -> 0 dissipates -(21/2) Im(k2) (n R)^5 e^2 / G, with k2 from the Love solve."""
+    world = _tidal_prem_q(q_frequency_exponent=exponent)
+    world.set_tide_config(max_degree_l=2, eccentricity_truncation=2, obliquity_truncation=0)
+    world.solve_eos(G_to_use=G, verbose=False)
+    host_mass = 1.0e24
+    # The potential's scale is G M_host / a^3, so a from the host's mass alone makes it n^2 at n = M2.
+    semi_major_axis = (G * host_mass / _M2 ** 2) ** (1.0 / 3.0)
+    eccentricity = 1.0e-3
+    heating = world.calc_tides(_M2, _M2, eccentricity, 0.0, semi_major_axis, host_mass)["tidal_heating"]
+    k2 = _k2(world)
+    expected = -10.5 * k2.imag * (_M2 * world.radius) ** 5 * eccentricity ** 2 / G
+    assert heating == pytest.approx(expected, rel=1.0e-4)
 
 
 # =====================================================================================================================

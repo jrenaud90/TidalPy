@@ -2,6 +2,14 @@
 
 ## Version 0.8.X
 
+### Version 0.8.2 (unreleased)
+
+#### Fixes
+* A world built with `q_provided = true` read its quality factors as viscosities when setting its continuation frequency (`calc_continuation_frequency`). The `seismic_q` shear rheology stores Q_mu where other rheologies store a viscosity, so the continuation frequency came out near 0.1 rad/s for a Titan profile and 1e3 rad/s for PREM, well above any tidal frequency. `calc_tides` and the 3D tide maps then scaled each mode's tidal heating and torque down by n / sqrt(n^2 + omega_c^2), about 1/4e9 for PREM at the M2 tide. Love numbers and constant-Q stresses were unaffected. A layer whose shear rheology does not read a viscosity (the new `c_RheologyBase::reads_viscosity()`, false for seismic Q) now counts as infinitely viscous in the continuation. Tidal heating or torques computed for `q_provided` worlds with 0.8.0 or 0.8.1 should be rerun.
+
+#### Tests
+* New tests for the fixes made in this patch.
+
 ### Version 0.8.1 (2026-10-21)
 
 #### New Features

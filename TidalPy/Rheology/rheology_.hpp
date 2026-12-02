@@ -570,6 +570,9 @@ public:
             this->p_dispersion_coefficient);
     }
 
+    // The viscosity input holds Q_ref, not a viscosity.
+    bool reads_viscosity() const noexcept override { return false; }
+
 protected:
     // An exponent of 1 has no finite dispersion (cot(a pi / 2) = 0).
     void p_validate() const override {
