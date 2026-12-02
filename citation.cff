@@ -49,9 +49,9 @@ keywords:
 - Pluto
 - Rheology
 license: Apache-2.0
-commit: ccd8214
-version: 0.8.1
-date-released: '2026-10-21'
+commit: e88e9fa
+version: 0.8.2
+date-released: '2026-12-02'
 preferred-citation:
   type: article
   authors:
